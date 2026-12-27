@@ -17,7 +17,7 @@
 | [`report/`](report) | The full write-up (PDF, 13 pages) |
 | [`sql/`](sql) | Builds the tables behind the report |
 | [`python/`](python) | Runs the SQL, and recalculates 104 published figures from the raw file |
-| [`powerbi/`](powerbi) | The 128 DAX measures |
+| [`powerbi/`](powerbi) | The [Power BI report](powerbi/Sales-Performance-Dashboard.pbix) with its summary data, and its 128 DAX measures |
 | [`images/`](images) | Pictures of the seven report pages |
 | [`video/`](video) | The video and its captions |
 
@@ -90,7 +90,7 @@ A review of the first findings changed several of them. For example, three produ
 
 ## Run it yourself
 
-The dataset page showed no licence when it was checked, so the data and the Power BI file, which holds customer-level summaries, are not included here.
+The dataset page showed no licence when it was checked, so the raw file is not included here. The Power BI report opens without it, because it holds its own summary tables.
 
 1. Download the Real Anonymized Sales Dataset from Kaggle and save the file as `data/sales_raw.parquet`.
 2. Run:

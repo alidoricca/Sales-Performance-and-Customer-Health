@@ -1,7 +1,6 @@
-# Source data and Power BI files stay out until the dataset licence is confirmed
+# The raw data stays out because its licence is not confirmed
 data/
 *.parquet
 *.duckdb
-*.pbix
 *.pbit
 __pycache__/
