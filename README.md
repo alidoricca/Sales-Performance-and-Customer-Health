@@ -100,5 +100,3 @@ pip install -r requirements.txt
 python python/build_tables.py data/sales_raw.parquet sales.duckdb
 python python/verify_figures.py data/sales_raw.parquet sales.duckdb
 ```
-
-*The review, the final report and the checks were done with Claude's assistance.*
