@@ -8,9 +8,9 @@
 **Period:** 1 June 2024 to 30 June 2025\
 **Size:** 29.4 million sales lines, 59,066 customers, 127 products, 34 warehouses, 708 routes
 
-[![Watch the 85-second video](images/video-poster.jpg)](video/sales-performance-video.mp4)
+[![Watch the 88-second video](images/video-poster.jpg)](video/sales-performance-video.mp4)
 
-*Select the picture for an 85-second video of the main findings and decisions.*
+*Select the picture for an 88-second video of the main findings and decisions.*
 
 | Folder | What is inside |
 |---|---|
@@ -38,7 +38,7 @@ June 2025 brought in 1.62M less than June 2024. This project shows where that re
 
 1. **Customers left, and those who stayed spent less.** The 11,512 customers who stopped took 1.23M with them. Those who stayed spent 0.82M less. New and returning customers added only 0.42M.
 2. **Half of the lost customers were on a route or in a warehouse that closed.** Where that happened, 54% of customers stopped buying. Where the route still runs, 13% did.
-3. **Routes stopped while most of their customers were still buying.** 112 routes stopped. In their last 14 days they still served 9,705 customers, against 11,117 in June 2024.
+3. **Routes stopped while most of their customers were still buying.** 3 of 34 warehouses closed, and 112 of 648 delivery routes stopped. 39 of those routes ran from the closed warehouses, and 73 from warehouses that are still open. In their last 14 days, the 112 routes still served 9,705 customers, against 11,117 in June 2024.
 4. **Volume fell while prices rose.** Units are down 19.8%, and the same products cost 6.8% more.
 5. **The two largest product losses were mostly replacements.** Products 0116 and 0114 took over from 0000 and 0037. After matching them, the losses shrink from 0.66M to 0.22M and from 0.41M to 0.13M.
 6. **A small core carries the business.** 39.5% of customers bring in 69.6% of revenue, and 18 of 127 products make 80% of it.
