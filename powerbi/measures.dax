@@ -1,0 +1,492 @@
+// DAX measures of the Sales Performance and Customer Health report.
+// Table and column names match the data model picture in the write-up.
+
+// ---- dim_customer ----
+
+Assign Customers =
+    CALCULATE ( COUNTROWS ( dim_customer ), dim_customer[ActionGroup] = "Assign a route" ) + 0
+
+Assign Month Before =
+    CALCULATE ( SUM ( dim_customer[AverageMonthBefore] ), dim_customer[ActionGroup] = "Assign a route" )
+
+Call Customers =
+    CALCULATE ( COUNTROWS ( dim_customer ), dim_customer[ActionGroup] = "Call back" ) + 0
+
+Call Month Before =
+    CALCULATE ( SUM ( dim_customer[AverageMonthBefore] ), dim_customer[ActionGroup] = "Call back" )
+
+Spend Customers =
+    CALCULATE ( COUNTROWS ( dim_customer ), dim_customer[ActionGroup] = "Win back spend" ) + 0
+
+Spend Month Before =
+    CALCULATE ( SUM ( dim_customer[AverageMonthBefore] ), dim_customer[ActionGroup] = "Win back spend" )
+
+Customers on List =
+    CALCULATE ( COUNTROWS ( dim_customer ), KEEPFILTERS ( dim_customer[ActionGroup] <> "Other" ) )
+
+// Average monthly revenue, June to November 2024.
+Month Before =
+    SUM ( dim_customer[AverageMonthBefore] )
+
+// Average monthly revenue, April to June 2025.
+Month Now =
+    SUM ( dim_customer[AverageMonthNow] )
+
+Month Gap =
+    [Month Now] - [Month Before]
+
+Days Since Purchase =
+    MAX ( dim_customer[DaysSince] )
+
+Gap on List =
+    CALCULATE ( [Month Gap], KEEPFILTERS ( dim_customer[ActionGroup] <> "Other" ) )
+
+Assign Text =
+    "Spent " & FORMAT ( COALESCE ( [Assign Month Before], 0 ) / 1000, "#,0" ) & "K a month before, now " & FORMAT ( COALESCE ( CALCULATE ( [Month Now], dim_customer[ActionGroup] = "Assign a route" ), 0 ) / 1000, "#,0" ) & "K"
+
+Call Text =
+    "Spent " & FORMAT ( COALESCE ( [Call Month Before], 0 ) / 1000, "#,0" ) & "K a month before, now " & FORMAT ( COALESCE ( CALCULATE ( [Month Now], dim_customer[ActionGroup] = "Call back" ), 0 ) / 1000, "#,0" ) & "K"
+
+Spend Text =
+    "Spent " & FORMAT ( COALESCE ( [Spend Month Before], 0 ) / 1000, "#,0" ) & "K a month before, now " & FORMAT ( COALESCE ( CALCULATE ( [Month Now], dim_customer[ActionGroup] = "Win back spend" ), 0 ) / 1000, "#,0" ) & "K"
+
+Contact Headline =
+    FORMAT ( [Customers on List] + 0, "#,0" ) & " customers to contact" & IF ( [Assign Customers] > 0, ", starting with those who lost their route" )
+
+// ---- fact_customer ----
+
+// Sales value. The source does not state a currency.
+Revenue =
+    SUM ( fact_customer[RevenueAmount] )
+
+// Customers with at least one purchase.
+Active Customers =
+    DISTINCTCOUNT ( fact_customer[CustomerKey] )
+
+Revenue June 2025 =
+    CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) + 0
+
+Revenue June 2024 =
+    CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+
+// June 2025 minus June 2024.
+Revenue Change =
+    [Revenue June 2025] - [Revenue June 2024]
+
+Revenue Change % =
+    DIVIDE ( [Revenue Change], [Revenue June 2024] )
+
+Customers June 2025 =
+    CALCULATE ( [Active Customers], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) + 0
+
+Customers June 2024 =
+    CALCULATE ( [Active Customers], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+
+Customer Change % =
+    DIVIDE ( [Customers June 2025] - [Customers June 2024], [Customers June 2024] )
+
+Revenue per Customer June 2025 =
+    DIVIDE ( [Revenue June 2025], [Customers June 2025] )
+
+Revenue per Customer Change % =
+    DIVIDE ( [Revenue per Customer June 2025], DIVIDE ( [Revenue June 2024], [Customers June 2024] ) ) - 1
+
+// Revenue divided by selling days, so months of different length compare fairly.
+Revenue per Selling Day =
+    DIVIDE ( [Revenue], SUM ( dim_month[SellingDays] ) )
+
+// Revenue per selling day, June 2024 = 100.
+Selling Day Index =
+    VAR baseValue = CALCULATE ( [Revenue per Selling Day], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 ) RETURN IF ( NOT ISBLANK ( [Revenue] ), DIVIDE ( [Revenue per Selling Day], baseValue ) * 100 )
+
+Selling Day Index Shade =
+    VAR v = [Selling Day Index] RETURN SWITCH ( TRUE (), ISBLANK ( v ), "#EDEAF2", v < 50, "#E58AA2", v < 75, "#F0B7C5", v < 90, "#F9DFE6", v < 110, "#FFFFFF", v < 150, "#D3ECE9", "#8FCFC8" )
+
+// Bought in June 2024 and not in June 2025.
+Customers Who Stopped =
+    VAR lastYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+    VAR thisYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+    RETURN COUNTROWS ( EXCEPT ( lastYear, thisYear ) )
+
+// Bought in June 2025 and not in June 2024.
+New or Returning Customers =
+    VAR lastYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+    VAR thisYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+    RETURN COUNTROWS ( EXCEPT ( thisYear, lastYear ) ) + 0
+
+// Share of June 2024 customers who did not buy in June 2025.
+Stop Rate =
+    DIVIDE ( [Customers Who Stopped], [Customers June 2024] )
+
+Retention Rate =
+    1 - [Stop Rate]
+
+// What they spent in June 2024.
+Revenue of Customers Who Stopped =
+    VAR lastYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+    VAR thisYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+    RETURN CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1, EXCEPT ( lastYear, thisYear ) )
+
+Stopped Route Closed =
+    CALCULATE ( [Customers Who Stopped], KEEPFILTERS ( dim_customer[RouteStatus] IN { "Route stopped", "Warehouse closed" } ) )
+
+Stopped Route Closed Share =
+    DIVIDE ( [Stopped Route Closed], [Customers Who Stopped] )
+
+Lost Revenue Route Closed =
+    CALCULATE ( [Revenue of Customers Who Stopped], KEEPFILTERS ( dim_customer[RouteStatus] IN { "Route stopped", "Warehouse closed" } ) )
+
+Lost Revenue Route Running =
+    CALCULATE ( [Revenue of Customers Who Stopped], KEEPFILTERS ( dim_customer[RouteStatus] = "Route still running" ) )
+
+Change of Customers Who Stayed =
+    VAR lastYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+    VAR thisYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+    VAR stayed = INTERSECT ( lastYear, thisYear ) RETURN CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13, stayed ) - CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1, stayed )
+
+Revenue of New or Returning =
+    VAR lastYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+    VAR thisYear = CALCULATETABLE ( VALUES ( fact_customer[CustomerKey] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+    RETURN CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13, EXCEPT ( thisYear, lastYear ) )
+
+Bridge Base =
+    VAR s0 = [Revenue June 2024]
+    VAR s1 = s0 - [Lost Revenue Route Closed]
+    VAR s2 = s1 - [Lost Revenue Route Running]
+    VAR s3 = s2 + [Change of Customers Who Stayed]
+    VAR s4 = s3 + [Revenue of New or Returning]
+    VAR stepNow = SELECTEDVALUE ( dim_step[StepNo] )
+    RETURN SWITCH ( stepNow, 2, MIN ( s0, s1 ), 3, MIN ( s1, s2 ), 4, MIN ( s2, s3 ), 5, MIN ( s3, s4 ) )
+
+Bridge Total =
+    SWITCH ( SELECTEDVALUE ( dim_step[StepNo] ), 1, [Revenue June 2024], 6, [Revenue June 2025] )
+
+Bridge Decrease =
+    VAR s0 = [Revenue June 2024]
+    VAR s1 = s0 - [Lost Revenue Route Closed]
+    VAR s2 = s1 - [Lost Revenue Route Running]
+    VAR s3 = s2 + [Change of Customers Who Stayed]
+    VAR s4 = s3 + [Revenue of New or Returning]
+    VAR stepNow = SELECTEDVALUE ( dim_step[StepNo] )
+    VAR stepChange = SWITCH ( stepNow, 2, s1 - s0, 3, s2 - s1, 4, s3 - s2, 5, s4 - s3 ) RETURN IF ( stepChange < 0, - stepChange )
+
+Bridge Increase =
+    VAR s0 = [Revenue June 2024]
+    VAR s1 = s0 - [Lost Revenue Route Closed]
+    VAR s2 = s1 - [Lost Revenue Route Running]
+    VAR s3 = s2 + [Change of Customers Who Stayed]
+    VAR s4 = s3 + [Revenue of New or Returning]
+    VAR stepNow = SELECTEDVALUE ( dim_step[StepNo] )
+    VAR stepChange = SWITCH ( stepNow, 2, s1 - s0, 3, s2 - s1, 4, s3 - s2, 5, s4 - s3 ) RETURN IF ( stepChange > 0, stepChange )
+
+// June 2024 customers who stopped, by the month of their last purchase.
+Customers by Last Month =
+    CALCULATE ( [Customers Who Stopped], TREATAS ( VALUES ( dim_month[MonthNo] ), dim_customer[LastMonthNo] ) )
+
+Customers in Segment =
+    DISTINCTCOUNT ( fact_customer[CustomerKey] )
+
+Share of Customers =
+    DIVIDE ( [Active Customers], CALCULATE ( [Active Customers], REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ) ) )
+
+Share of Revenue =
+    DIVIDE ( [Revenue], CALCULATE ( [Revenue], REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ) ) )
+
+Customer Heat =
+    VAR v = [Share of Customers] RETURN SWITCH ( TRUE (), ISBLANK ( v ), "#FFFFFF", v < 0.005, "#F7F4FB", v < 0.02, "#E9E1F4", v < 0.1, "#CDBCE6", "#9F82CB" )
+
+// Customers with no purchase in the last 90 days.
+Quiet Over 90 Days =
+    CALCULATE ( [Active Customers], KEEPFILTERS ( dim_customer[DaysSince] > 90 ), REMOVEFILTERS ( dim_month ) ) + 0
+
+Quiet Share of Revenue =
+    DIVIDE ( CALCULATE ( [Revenue], KEEPFILTERS ( dim_customer[DaysSince] > 90 ), REMOVEFILTERS ( dim_month ) ) + 0, CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ) ) )
+
+Top 3 Warehouse Share =
+    DIVIDE ( SUMX ( TOPN ( 3, ALL ( dim_warehouse ), [Revenue All Months], DESC ), [Revenue All Months] ), CALCULATE ( [Revenue All Months], REMOVEFILTERS ( dim_warehouse ) ) )
+
+Change Color =
+    IF ( [Revenue Change] < 0, "#CF3560", "#138A80" )
+
+Absolute Revenue Change =
+    ABS ( [Revenue Change] )
+
+Overview Headline =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    RETURN who & IF ( [Revenue June 2025] = 0, "No sales in June 2025", "Revenue is " & IF ( [Revenue Change %] < 0, "down ", "up " ) & FORMAT ( ABS ( [Revenue Change %] ), "0.0%" ) & " on last June. " & FORMAT ( COALESCE ( [Stopped Route Closed Share], 0 ), "0%" ) & " of lost customers were on routes that closed" ),
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Overview Subheading =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    RETURN IF ( [Revenue June 2025] = 0, "Closed. It made " & FORMAT ( COALESCE ( ABS ( [Revenue June 2024] ), 0 ) / 1000000, "0.00" ) & "M" & " in June 2024, from " & FORMAT ( [Customers June 2024], "#,0" ) & " customers.", "June 2025 made " & FORMAT ( COALESCE ( ABS ( [Revenue June 2025] ), 0 ) / 1000000, "0.00" ) & "M" & " against " & FORMAT ( COALESCE ( ABS ( [Revenue June 2024] ), 0 ) / 1000000, "0.00" ) & "M" & " in June 2024. Customers who stopped took " & FORMAT ( COALESCE ( ABS ( [Revenue of Customers Who Stopped] ), 0 ) / 1000000, "0.00" ) & "M" & ". Those who stayed spent " & FORMAT ( COALESCE ( ABS ( [Change of Customers Who Stayed] ), 0 ) / 1000000, "0.00" ) & "M" & IF ( [Change of Customers Who Stayed] < 0, " less.", " more." ) ),
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Revenue vs Text =
+    IF ( [Revenue Change %] < 0, "▼ ", "▲ " ) & FORMAT ( ABS ( [Revenue Change %] ), "0.0%" ) & " vs June 2024"
+
+Customers vs Text =
+    IF ( [Customer Change %] < 0, "▼ ", "▲ " ) & FORMAT ( ABS ( [Customer Change %] ), "0.0%" ) & " vs June 2024"
+
+Per Customer vs Text =
+    IF ( [Customers June 2025] = 0, "No customers in June 2025", IF ( [Revenue per Customer Change %] < 0, "▼ ", "▲ " ) & FORMAT ( ABS ( [Revenue per Customer Change %] ), "0.0%" ) & " vs June 2024" )
+
+Customer Headline =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    RETURN who & FORMAT ( [Customers Who Stopped] + 0, "#,0" ) & " customers stopped buying, and " & FORMAT ( COALESCE ( [Stopped Route Closed Share], 0 ), "0%" ) & " of them were on routes that closed",
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Customer Subheading =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    VAR closedRate = DIVIDE ( [Stopped Route Closed], CALCULATE ( [Customers June 2024], dim_customer[RouteStatus] IN { "Route stopped", "Warehouse closed" } ) )
+    VAR runningRate = CALCULATE ( [Stop Rate], dim_customer[RouteStatus] = "Route still running" )
+    RETURN IF ( ISBLANK ( closedRate ), "No customers here had their route closed. ", "Where the route closed, " & FORMAT ( closedRate, "0%" ) & " of its June 2024 customers stopped buying. " ) & IF ( ISBLANK ( runningRate ), "", "Where it still runs, " & FORMAT ( runningRate, "0%" ) & " did." ),
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+// Revenue for the full 13 months, whatever month is selected.
+Revenue All Months =
+    CALCULATE ( [Revenue], REMOVEFILTERS ( dim_month ) )
+
+Stopped Text =
+    FORMAT ( DIVIDE ( [Customers Who Stopped] + 0, CALCULATE ( [Customers June 2024], REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ) ) ), "0.0%" ) & " of June 2024 customers"
+
+Lost Revenue Text =
+    FORMAT ( DIVIDE ( [Revenue of Customers Who Stopped] + 0, CALCULATE ( [Revenue June 2024], REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ) ) ), "0.0%" ) & " of June 2024 revenue"
+
+New Text =
+    "They spent " & FORMAT ( COALESCE ( ABS ( [Revenue of New or Returning] ), 0 ) / 1000000, "0.00" ) & "M" & " in June 2025"
+
+Quiet Text =
+    FORMAT ( [Quiet Share of Revenue], "0.0%" ) & " of 13-month revenue"
+
+Title Daily Sales =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Revenue per selling day and customers, by month", "Daily sales have held steady since March, but at a lower level" )
+
+Title Waves =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Customers who stopped, by month of last purchase", "Customers left in waves, starting in December" )
+
+Title Waves Detail =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Last purchase from any warehouse. June 2025 means they now buy from another one", "June 2024 customers who stopped, by month of last purchase and what happened to their route" )
+
+Title Closed Routes =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Share of customers who stopped, by route status", "Customers on closed routes left far more often" )
+
+Title Recency =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Customers by last purchase and buying days", "Most customers bought in the last week" )
+
+Title Groups =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Share of customers and revenue, by group", "Core customers bring in most of the revenue" )
+
+Title Route Types =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Revenue by type of route", "New routes made up half" )
+
+Title Volume Price =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Volume and price of the same products", "Volume fell while prices rose" )
+
+Title Heat Map =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Routes with the largest changes, month by month", "Warehouses with the largest changes, month by month" )
+
+Title Heat Map Detail =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Revenue per selling day. Red is lower than June 2024, green is higher or new, blank means no sales", "Revenue per selling day, June 2024 = 100. Red is lower, green is higher, blank means no sales" )
+
+Title Changes Detail =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "By route, June 2025 against June 2024", "June 2025 against June 2024" )
+
+Title Swap A =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Products 0000 and 0116", "0116 replaced 0000" )
+
+Title Swap B =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Products 0037 and 0114", "0114 replaced 0037" )
+
+Title Product Changes =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Largest product changes, after matching swaps", "After matching swaps, the drop is spread widely" )
+
+Title Class A =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Revenue of the 18 largest products company-wide", "18 of 127 products make 80% of revenue" )
+
+Product Subheading =
+    IF ( ISFILTERED ( dim_warehouse[Warehouse] ), "Across all warehouses, most of the drop in products 0000 and 0037 is a swap with 0116 and 0114.", "Most of the drop in products 0000 and 0037 is a swap: 0116 and 0114 replaced them in April and May 2025, at almost the same price." )
+
+Bridge Subtitle =
+    "Both months had 25 selling days. The axis starts at " & IF ( [Revenue June 2025] > 9000000, "9M", "zero" )
+
+Closed Route Detail =
+    VAR closedRate = CALCULATE ( [Stop Rate], KEEPFILTERS ( dim_customer[RouteStatus] IN { "Route stopped", "Warehouse closed" } ) ) VAR runningRate = CALCULATE ( [Stop Rate], KEEPFILTERS ( dim_customer[RouteStatus] = "Route still running" ) ) RETURN IF ( ISBLANK ( closedRate ) || ISBLANK ( runningRate ), FORMAT ( COALESCE ( [Stopped Route Closed Share], 0 ), "0%" ) & " were on routes that closed", FORMAT ( DIVIDE ( closedRate, runningRate ), "0.0" ) & " times as likely where the route closed" )
+
+// ---- fact_product ----
+
+Product Revenue =
+    SUM ( fact_product[RevenueAmount] )
+
+Units =
+    SUM ( fact_product[UnitsAmount] )
+
+Product Revenue June 2025 =
+    CALCULATE ( [Product Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+
+Product Revenue June 2024 =
+    CALCULATE ( [Product Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+
+Product Change =
+    [Product Revenue June 2025] - [Product Revenue June 2024]
+
+Product Change Color =
+    IF ( [Product Change] < 0, "#CF3560", "#138A80" )
+
+Absolute Product Change =
+    ABS ( [Product Change] )
+
+Units June 2025 =
+    CALCULATE ( [Units], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) + 0
+
+Units Change % =
+    DIVIDE ( [Units June 2025], CALCULATE ( [Units], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 ) ) - 1
+
+// Price of the same products compared with June 2024 = 100. Leaves out products that were not sold in June 2024.
+Price Index =
+    VAR productLines =
+        ADDCOLUMNS ( VALUES ( dim_product[Product] ),
+            "@units", [Units], "@revenue", [Product Revenue],
+            "@price", CALCULATE ( DIVIDE ( [Product Revenue], [Units] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 ) )
+    VAR soldBoth = FILTER ( productLines, [@units] > 0 && [@price] > 0 )
+    RETURN DIVIDE ( SUMX ( soldBoth, [@revenue] ), SUMX ( soldBoth, [@units] * [@price] ) ) * 100
+
+// Units per selling day, June 2024 = 100.
+Volume Index =
+    DIVIDE ( DIVIDE ( [Units], SUM ( dim_month[SellingDays] ) ), CALCULATE ( DIVIDE ( [Units], SUM ( dim_month[SellingDays] ) ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 ) ) * 100
+
+Price Change June 2025 =
+    VAR indexNow = CALCULATE ( [Price Index], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) RETURN IF ( NOT ISBLANK ( indexNow ), indexNow / 100 - 1 )
+
+Products Sold June 2025 =
+    CALCULATE ( DISTINCTCOUNT ( fact_product[Product] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) + 0
+
+Top 10 Product Share =
+    CALCULATE ( DIVIDE ( SUMX ( TOPN ( 10, ALL ( dim_product ), [Product Revenue], DESC ), [Product Revenue] ), CALCULATE ( [Product Revenue], REMOVEFILTERS ( dim_product ) ) ), REMOVEFILTERS ( dim_month ) )
+
+// Running share of revenue, largest product first.
+Cumulative Share =
+    VAR thisProduct = [Product Revenue]
+    RETURN IF ( NOT ISBLANK ( thisProduct ), DIVIDE ( SUMX ( FILTER ( ALL ( dim_product ), [Product Revenue] >= thisProduct ), [Product Revenue] ), CALCULATE ( [Product Revenue], REMOVEFILTERS ( dim_product ) ) ) )
+
+Units vs Text =
+    IF ( [Units Change %] < 0, "▼ ", "▲ " ) & FORMAT ( ABS ( [Units Change %] ), "0.0%" ) & " vs June 2024"
+
+Product Headline =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    RETURN who & IF ( [Units June 2025] = 0, "Nothing was sold in June 2025", "Customers bought " & FORMAT ( ABS ( [Units Change %] ), "0.0%" ) & IF ( [Units Change %] < 0, " fewer", " more" ) & " units, at prices " & FORMAT ( ABS ( [Price Change June 2025] ), "0.0%" ) & IF ( [Price Change June 2025] < 0, " lower", " higher" ) ),
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Units Detail =
+    "While units sold went " & IF ( [Units Change %] < 0, "down ", "up " ) & FORMAT ( ABS ( [Units Change %] ), "0.0%" )
+
+// ---- fact_route ----
+
+Route Revenue =
+    SUM ( fact_route[RevenueAmount] )
+
+Route Revenue June 2024 =
+    CALCULATE ( [Route Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+
+Route Revenue June 2025 =
+    CALCULATE ( [Route Revenue], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 )
+
+Routes June 2025 =
+    CALCULATE ( DISTINCTCOUNT ( fact_route[Route] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 13 ) + 0
+
+Routes June 2024 =
+    CALCULATE ( DISTINCTCOUNT ( fact_route[Route] ), REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 )
+
+Routes Stopped =
+    CALCULATE ( COUNTROWS ( dim_route ), dim_route[RouteStatus] = "Stopped" ) + 0
+
+Revenue on Stopped Routes =
+    CALCULATE ( [Route Revenue June 2024], dim_route[RouteStatus] = "Stopped" ) + 0
+
+Revenue on New Routes =
+    CALCULATE ( [Route Revenue June 2025], dim_route[RouteStatus] = "New" ) + 0
+
+Warehouses Trading =
+    CALCULATE ( COUNTROWS ( dim_warehouse ), dim_warehouse[WarehouseStatus] = "Trading" ) + 0
+
+// Customers still buying in the last 14 days of a stopped route, added up over routes.
+Customers in Last 14 Days =
+    CALCULATE ( SUM ( dim_route[CustomersLast14Days] ), dim_route[RouteStatus] = "Stopped" )
+
+// Customers in June 2024 on routes that later stopped, added up over routes.
+Customers on Stopped Routes =
+    CALCULATE ( SUM ( dim_route[CustomersJune2024] ), dim_route[RouteStatus] = "Stopped" )
+
+Network Headline =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    VAR stoppedRoutes = [Routes Stopped] + 0
+    VAR stillBuying = DIVIDE ( [Customers in Last 14 Days], [Customers on Stopped Routes] )
+    RETURN who & IF ( stoppedRoutes = 0, "No routes stopped since June 2024", FORMAT ( stoppedRoutes, "0" ) & IF ( stoppedRoutes = 1, " route", " routes" ) & " stopped" & IF ( stillBuying >= 0.5, " while most of their customers were still buying" ) ),
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Network Subheading =
+    CALCULATE (
+    VAR oneWarehouse = SELECTEDVALUE ( dim_warehouse[Warehouse] )
+    VAR who = IF ( ISBLANK ( oneWarehouse ), "", oneWarehouse & ": " )
+    RETURN IF ( [Routes Stopped] > 0, "In their last 14 days they still served " & FORMAT ( [Customers in Last 14 Days], "#,0" ) & " customers, against " & FORMAT ( [Customers on Stopped Routes], "#,0" ) & " in June 2024. ", "" ) & "Revenue is " & IF ( [Revenue Change %] < 0, "down ", "up " ) & FORMAT ( ABS ( [Revenue Change %] ), "0.0%" ) & " on June 2024.",
+    REMOVEFILTERS ( dim_month ), REMOVEFILTERS ( dim_customer ), REMOVEFILTERS ( dim_group ), REMOVEFILTERS ( dim_recency ), REMOVEFILTERS ( dim_frequency ), REMOVEFILTERS ( dim_step ), REMOVEFILTERS ( dim_product ), REMOVEFILTERS ( dim_route[Route], dim_route[RouteStatus] ) )
+
+Warehouses Text =
+    "of " & COUNTROWS ( ALL ( dim_warehouse ) ) & " in the network"
+
+Routes Text =
+    "against " & FORMAT ( [Routes June 2024], "#,0" ) & " in June 2024"
+
+Route Revenue per Selling Day =
+    DIVIDE ( [Route Revenue], SUM ( dim_month[SellingDays] ) )
+
+Route Change =
+    [Route Revenue June 2025] - [Route Revenue June 2024]
+
+Route Shade =
+    VAR base = CALCULATE ( [Route Revenue per Selling Day], REMOVEFILTERS ( dim_month ), dim_month[MonthNo] = 1 ) VAR v = DIVIDE ( [Route Revenue per Selling Day], base ) * 100 RETURN SWITCH ( TRUE (), ISBLANK ( [Route Revenue] ), "#FFFFFF", ISBLANK ( base ), "#8FCFC8", v < 50, "#E58AA2", v < 75, "#F0B7C5", v < 90, "#F9DFE6", v < 110, "#FFFFFF", v < 150, "#D3ECE9", "#8FCFC8" )
+
+// Warehouses: index of revenue per selling day, June 2024 = 100. Routes: revenue per selling day.
+Line Value =
+    VAR kind = SELECTEDVALUE ( dim_line[LineKind] )
+    VAR lineKey = SELECTEDVALUE ( dim_line[LineKey] )
+    VAR showRoutes = ISFILTERED ( dim_warehouse[Warehouse] )
+    RETURN IF ( showRoutes, IF ( kind = "Route", CALCULATE ( [Route Revenue per Selling Day], KEEPFILTERS ( dim_route[Route] = lineKey ) ) ), IF ( kind = "Warehouse", CALCULATE ( [Selling Day Index], dim_warehouse[Warehouse] = lineKey ) ) )
+
+Line Shade =
+    VAR kind = SELECTEDVALUE ( dim_line[LineKind] )
+    VAR lineKey = SELECTEDVALUE ( dim_line[LineKey] )
+    VAR showRoutes = ISFILTERED ( dim_warehouse[Warehouse] )
+    RETURN IF ( showRoutes, IF ( kind = "Route", CALCULATE ( [Route Shade], KEEPFILTERS ( dim_route[Route] = lineKey ) ) ), IF ( kind = "Warehouse", CALCULATE ( [Selling Day Index Shade], dim_warehouse[Warehouse] = lineKey ) ) )
+
+// June 2025 minus June 2024.
+Line Change =
+    VAR kind = SELECTEDVALUE ( dim_line[LineKind] )
+    VAR lineKey = SELECTEDVALUE ( dim_line[LineKey] )
+    VAR showRoutes = ISFILTERED ( dim_warehouse[Warehouse] )
+    RETURN IF ( showRoutes, IF ( kind = "Route", CALCULATE ( [Route Change], KEEPFILTERS ( dim_route[Route] = lineKey ) ) ), IF ( kind = "Warehouse", CALCULATE ( [Revenue Change], dim_warehouse[Warehouse] = lineKey ) ) )
+
+Absolute Line Change =
+    ABS ( [Line Change] )
+
+Line Change Color =
+    IF ( [Line Change] < 0, "#CF3560", "#138A80" )
+
+Stopped Routes Detail =
+    "They made " & FORMAT ( COALESCE ( ABS ( [Revenue on Stopped Routes] ), 0 ) / 1000000, "0.00" ) & "M" & " in June 2024"
+
+// ---- fact_swap_week ----
+
+Weekly Revenue =
+    SUM ( fact_swap_week[RevenueAmount] )
